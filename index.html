@@ -1,1 +1,279 @@
-<h1>Plasticapocalypse</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlasticApocalypse</title>
+
+  <!-- ============================================================
+       LIBRARIES (loaded from Babylon's CDN; nothing to install)
+       ============================================================ -->
+  <!-- Babylon.js engine core -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <!-- Loaders: lets Babylon read .glb / .gltf files -->
+  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+  <!-- Havok physics engine (the same Havok used in many commercial games) -->
+  <script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
+  <!-- Inspector: Babylon's version of Unity's Hierarchy + Inspector panels.
+       Press "I" in the game to toggle it. Great for debugging. -->
+  <script src="https://cdn.babylonjs.com/inspector/babylon.inspector.bundle.js"></script>
+
+  <style>
+    /* Make the 3D canvas fill the whole browser window */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: system-ui, sans-serif;
+    }
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none; /* stops the page from scrolling on touch devices */
+    }
+
+    /* The fact pop-up. It's plain HTML sitting ON TOP of the 3D canvas.
+       display:none hides it until you show it from JavaScript. */
+    #factBox {
+      position: absolute;
+      left: 50%;
+      bottom: 40px;
+      transform: translateX(-50%);
+      max-width: 600px;
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 16px 20px;
+      border-radius: 10px;
+      font-size: 18px;
+      line-height: 1.4;
+      display: none;
+    }
+    #factBox .source {
+      font-size: 13px;
+      opacity: 0.7;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Babylon draws everything into this canvas -->
+  <canvas id="renderCanvas"></canvas>
+
+  <!-- Fact overlay (hidden for now; you'll fill these two divs from JS) -->
+  <div id="factBox">
+    <div id="factText"></div>
+    <div id="factSource" class="source"></div>
+  </div>
+
+  <script>
+    // ============================================================
+    // SETTINGS: things you'll want to tweak
+    // ============================================================
+    const MODEL_FOLDER = "models/";         // folder next to index.html
+    const MODEL_FILE   = "Small_Water_Bottle.glb";  // <-- CHANGE to one of your file names
+    const ITEM_TYPE    = "small_water_bottle";      // a tag you'll use later to match facts
+    const DROP_HEIGHT  = 3;                 // meters above the ground to start from
+
+    // ============================================================
+    // ENGINE SETUP
+    // The Engine is the connection between Babylon and the browser's GPU.
+    // (Unity hides this from you; in Babylon you create it yourself.)
+    // ============================================================
+    const canvas = document.getElementById("renderCanvas");
+    const engine = new BABYLON.Engine(canvas, true); // true = antialiasing
+
+    // ============================================================
+    // CREATE THE SCENE
+    // Like a Unity Scene: holds the camera, lights, meshes and physics.
+    // It's "async" because loading physics and models takes a moment,
+    // and "await" means "wait for this to finish before moving on."
+    // ============================================================
+    async function createScene() {
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0.75, 0.85, 0.95, 1); // sky blue background
+
+      // --- CAMERA ---
+      // ArcRotateCamera orbits around a target point. Handy while developing,
+      // because you can drag to look around. Arguments:
+      // name, horizontal angle, vertical angle, distance, target point, scene
+      const camera = new BABYLON.ArcRotateCamera(
+        "camera",
+        -Math.PI / 2,       // looking from the front
+        Math.PI / 2.5,      // slightly above
+        3,                  // 3 meters away
+        new BABYLON.Vector3(0, .3, 0),
+        scene
+      );
+      camera.attachControl(canvas, true); // mouse drag to orbit, wheel to zoom
+      camera.wheelPrecision = 50;         // higher = slower zooming
+      camera.minZ = 0.01;                 // near clipping plane (helps with small objects)
+
+      // --- LIGHT ---
+      // HemisphericLight = soft ambient light from the sky direction.
+      // Good all-purpose light; no shadows.
+      const light = new BABYLON.HemisphericLight(
+        "light",
+        new BABYLON.Vector3(0.3, 1, 0.2),
+        scene
+      );
+      light.intensity = 1.0;
+
+      // --- PHYSICS ---
+      // Load Havok, then turn physics on with normal Earth gravity.
+      const havok = await HavokPhysics();
+      scene.enablePhysics(
+        new BABYLON.Vector3(0, -9.81, 0),
+        new BABYLON.HavokPlugin(true, havok)
+      );
+
+      // --- GROUND ---
+      // A flat 10x10 m plane. The PhysicsAggregate is like adding a Rigidbody
+      // + Collider in Unity. mass: 0 means "static": it never moves.
+      const ground = BABYLON.MeshBuilder.CreateGround(
+        "ground",
+        { width: 10, height: 10 },
+        scene
+      );
+      new BABYLON.PhysicsAggregate(
+        ground,
+        BABYLON.PhysicsShapeType.BOX,
+        { mass: 0 },
+        scene
+      );
+
+      // --- DROP ONE PIECE OF TRASH ---
+      await spawnItem(scene);
+
+      return scene;
+    }
+
+    // ============================================================
+    // SPAWN ONE ITEM
+    // Loads a GLB, wraps it in an invisible box collider, and drops it.
+    //
+    // Why the invisible box? Imported models are usually several meshes
+    // under one "__root__" node. Giving physics ONE simple box to work with
+    // is much more stable and faster than using the model's real shape.
+    // (Same idea as putting a Box Collider on a complex prefab in Unity.)
+    // ============================================================
+    async function spawnItem(scene) {
+      // Load the file. result.meshes[0] is the "__root__" parent of everything.
+      // (If the browser console ever says SceneLoader is undefined or
+      // deprecated, tell Claude: the newer API is BABYLON.ImportMeshAsync.)
+      const result = await BABYLON.SceneLoader.ImportMeshAsync(
+        "", MODEL_FOLDER, MODEL_FILE, scene
+      );
+      const model = result.meshes[0];
+
+      // Measure the model: min and max corners of its bounding box.
+      const { min, max } = model.getHierarchyBoundingVectors();
+      const size = max.subtract(min);
+      const center = min.add(max).scale(0.5);
+
+      // Make the invisible collider box the same size as the model.
+      // (Math.max avoids a zero-thickness box for very flat items.)
+      const collider = BABYLON.MeshBuilder.CreateBox(
+        "collider_" + ITEM_TYPE,
+        {
+          width:  Math.max(size.x, 0.01),
+          height: Math.max(size.y, 0.01),
+          depth:  Math.max(size.z, 0.01)
+        },
+        scene
+      );
+      // visibility = 0 makes it see-through but still CLICKABLE.
+      // (isVisible = false would make it unclickable.)
+      // Tip: set it to 0.3 temporarily to see the box around your model.
+      collider.visibility = 0.3;
+
+      // Put the box where the model is, then make the model its child.
+      // The model's offset keeps it centered inside the box.
+      collider.position = center.clone();
+      model.parent = collider;
+      model.position = center.negate();
+
+      // Lift it up and give it a random tilt so falls look natural.
+      collider.position.y += DROP_HEIGHT;
+      collider.rotation = new BABYLON.Vector3(
+        Math.random() * Math.PI,
+        Math.random() * Math.PI,
+        Math.random() * Math.PI
+      );
+
+      // Remember what kind of trash this is (you'll use this for facts).
+      // metadata is a free slot on any Babylon object for your own data.
+      collider.metadata = { type: ITEM_TYPE };
+
+      // Give it physics: mass 1 kg (it falls), a bit of bounce and friction.
+      new BABYLON.PhysicsAggregate(
+        collider,
+        BABYLON.PhysicsShapeType.BOX,
+        { mass: 1, restitution: 0.3, friction: 0.6 },
+        scene
+      );
+
+      return collider;
+    }
+
+    // ============================================================
+    // START EVERYTHING
+    // ============================================================
+    createScene().then((scene) => {
+      // The render loop: like Unity's Update(), runs every frame.
+      engine.runRenderLoop(() => scene.render());
+
+      // Keep the canvas sharp when the window is resized.
+      window.addEventListener("resize", () => engine.resize());
+
+      // Press "I" to toggle the Inspector.
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "i" || e.key === "I") {
+          if (scene.debugLayer.isVisible()) {
+            scene.debugLayer.hide();
+          } else {
+            scene.debugLayer.show();
+          }
+        }
+      });
+scene.onPointerDown = (evt, pickResult) => {
+  console.log("Click hit:", pickResult.hit, pickResult.pickedMesh?.name);
+  console.log("Metadata:", pickResult.pickedMesh.metadata);
+if (!pickResult.hit) return;
+
+  let mesh = pickResult.pickedMesh;
+
+  while (mesh && !mesh.metadata?.type) {
+    mesh = mesh.parent;
+  }
+     if (!mesh) return;
+
+  console.log("Destroyed:", mesh.metadata.type);
+
+  mesh.physicsBody.dispose();
+  mesh.dispose();
+
+  spawnItem(scene);
+};
+      // ==========================================================
+      // YOUR NEXT STEPS (we'll do these together)
+      //
+      // TODO 1: CLICK TO DESTROY
+      //   Hint: scene.onPointerDown = (evt, pickResult) => { ... }
+      //   pickResult.hit tells you if something was clicked, and
+      //   pickResult.pickedMesh is WHAT was clicked. Check whether it
+      //   has metadata.type (so you don't destroy the ground!), then
+      //   .dispose() it. (Disposing a parent disposes its children too.)
+      //
+      // TODO 2: SHOW A FACT
+      //   Load facts.json with fetch(), pick a fact whose tag matches
+      //   metadata.type, put the text into #factText and #factSource,
+      //   and set the #factBox style.display to "block".
+      // ==========================================================
+    });
+  </script>
+</body>
+</html>
