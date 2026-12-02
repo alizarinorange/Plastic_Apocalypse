@@ -240,8 +240,6 @@
         }
       });
 scene.onPointerDown = (evt, pickResult) => {
-  console.log("Click hit:", pickResult.hit, pickResult.pickedMesh?.name);
-  console.log("Metadata:", pickResult.pickedMesh.metadata);
 if (!pickResult.hit) return;
 
   let mesh = pickResult.pickedMesh;
