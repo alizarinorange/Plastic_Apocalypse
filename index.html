@@ -39,10 +39,9 @@
        display:none hides it until you show it from JavaScript. */
     #factBox {
       position: absolute;
-      left: 50%;
-      bottom: 40px;
-      transform: translateX(-50%);
-      max-width: 600px;
+      left: 20px;        /* top-left corner, out of the way of the falling trash */
+      top: 20px;
+      max-width: 340px;
       background: rgba(0, 0, 0, 0.8);
       color: white;
       padding: 16px 20px;
@@ -106,13 +105,15 @@
     const MODEL_FOLDER = "Models/";         // folder next to index.html
 
     // ALL THE TRASH. Each item has:
-    //   file: the GLB file name, EXACTLY as it is on GitHub (capitals matter!)
-    //   type: the tag that matches "type" in facts.json
+    //   file:  the GLB file name, EXACTLY as it is on GitHub (capitals matter!)
+    //   type:  the tag that matches "type" in facts.json
+    //   scale: size multiplier. 1 = as exported from Blender, 2 = twice as big.
+    //          Tweak these until the items look right next to each other.
     // To add a new item later: add a line here + facts with the same type.
     const ITEMS = [
-      { file: "Small_Water_Bottle.glb", type: "small_water_bottle" },
-      { file: "Dome_Cup.glb",           type: "dome_cup" },
-      { file: "Small_Chip_Bag.glb",     type: "small_chip_bag" }
+      { file: "Small_Water_Bottle.glb", type: "small_water_bottle", scale: 1   },
+      { file: "Dome_Cup.glb",           type: "dome_cup",           scale: 2.5 },
+      { file: "Small_Chip_Bag.glb",     type: "small_chip_bag",     scale: 2.2 }
     ];
 
     const DROP_HEIGHT   = 3;    // meters above the ground to start from
@@ -221,6 +222,12 @@
         "", MODEL_FOLDER, item.file, scene
       );
       const model = result.meshes[0];
+
+      // Resize the model by this item's scale BEFORE measuring it,
+      // so the hitbox matches the new size. scaleInPlace multiplies
+      // the x, y and z scale all at once.
+      model.scaling.scaleInPlace(item.scale);
+      result.meshes.forEach((m) => m.computeWorldMatrix(true)); // apply the new size now
 
       // Measure the model: min and max corners of its bounding box.
       const { min, max } = model.getHierarchyBoundingVectors();
