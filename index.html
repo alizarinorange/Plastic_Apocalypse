@@ -50,11 +50,36 @@
       font-size: 18px;
       line-height: 1.4;
       display: none;
+      cursor: pointer; /* shows a hand: clicking the box closes it */
     }
     #factBox .source {
       font-size: 13px;
       opacity: 0.7;
       margin-top: 8px;
+    }
+
+    /* SPLASH SCREEN: covers the whole window until the player clicks.
+       Your splash image is the background. If the image is missing,
+       you just see a dark screen with "Click to start". */
+    #splash {
+      position: absolute;
+      inset: 0;                      /* stretch to all four edges */
+      background-color: #102030;
+      background-image: url("splash.png");  /* <-- your image file name */
+      background-size: cover;        /* fill the screen, crop if needed */
+      background-position: center;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-end;         /* puts the text at the bottom */
+      justify-content: center;
+    }
+    #splash .start {
+      color: white;
+      font-size: 24px;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 10px 24px;
+      border-radius: 8px;
+      margin-bottom: 40px;
     }
   </style>
 </head>
@@ -63,7 +88,12 @@
   <!-- Babylon draws everything into this canvas -->
   <canvas id="renderCanvas"></canvas>
 
-  <!-- Fact overlay (hidden for now; you'll fill these two divs from JS) -->
+  <!-- Splash screen: sits on top of everything until clicked -->
+  <div id="splash">
+    <div class="start">Click to start</div>
+  </div>
+
+  <!-- Fact overlay (hidden until something is destroyed) -->
   <div id="factBox">
     <div id="factText"></div>
     <div id="factSource" class="source"></div>
@@ -74,9 +104,23 @@
     // SETTINGS: things you'll want to tweak
     // ============================================================
     const MODEL_FOLDER = "Models/";         // folder next to index.html
-    const MODEL_FILE   = "Small_Water_Bottle.glb";  // <-- CHANGE to one of your file names
-    const ITEM_TYPE    = "small_water_bottle";      // a tag you'll use later to match facts
-    const DROP_HEIGHT  = 3;                 // meters above the ground to start from
+
+    // ALL THE TRASH. Each item has:
+    //   file: the GLB file name, EXACTLY as it is on GitHub (capitals matter!)
+    //   type: the tag that matches "type" in facts.json
+    // To add a new item later: add a line here + facts with the same type.
+    const ITEMS = [
+      { file: "Small_Water_Bottle.glb", type: "small_water_bottle" },
+      { file: "Dome_Cup.glb",           type: "dome_cup" },
+      { file: "Small_Chip_Bag.glb",     type: "small_chip_bag" }
+    ];
+
+    const DROP_HEIGHT   = 3;    // meters above the ground to start from
+    const START_ITEMS   = 3;    // how many pieces of trash drop at the start
+    const HITBOX_SCALE  = 1.3;  // 1.3 = clickable box is 30% bigger than the model
+
+    // The facts get loaded into this list when the game starts.
+    let FACTS = [];
 
     // ============================================================
     // ENGINE SETUP
@@ -145,9 +189,13 @@
         scene
       );
 
-      // --- DROP ONE PIECE OF TRASH ---
-      await spawnItem(scene);
+      // --- LOAD THE FACTS ---
+      // fetch() asks the web server for facts.json; .json() turns the
+      // text into a JavaScript list we can search.
+      const response = await fetch("facts.json");
+      FACTS = await response.json();
 
+      // (No trash yet: it starts dropping when the player clicks the splash.)
       return scene;
     }
 
@@ -161,11 +209,16 @@
     // (Same idea as putting a Box Collider on a complex prefab in Unity.)
     // ============================================================
     async function spawnItem(scene) {
+      // Pick a random item from the ITEMS list.
+      // Math.random() gives a number from 0 up to (not including) 1;
+      // times the list length, rounded down = a random position in the list.
+      const item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+
       // Load the file. result.meshes[0] is the "__root__" parent of everything.
       // (If the browser console ever says SceneLoader is undefined or
       // deprecated, tell Claude: the newer API is BABYLON.ImportMeshAsync.)
       const result = await BABYLON.SceneLoader.ImportMeshAsync(
-        "", MODEL_FOLDER, MODEL_FILE, scene
+        "", MODEL_FOLDER, item.file, scene
       );
       const model = result.meshes[0];
 
@@ -174,14 +227,15 @@
       const size = max.subtract(min);
       const center = min.add(max).scale(0.5);
 
-      // Make the invisible collider box the same size as the model.
+      // Make the invisible collider box a bit BIGGER than the model
+      // (HITBOX_SCALE), so it's easier to click.
       // (Math.max avoids a zero-thickness box for very flat items.)
       const collider = BABYLON.MeshBuilder.CreateBox(
-        "collider_" + ITEM_TYPE,
+        "collider_" + item.type,
         {
-          width:  Math.max(size.x, 0.01),
-          height: Math.max(size.y, 0.01),
-          depth:  Math.max(size.z, 0.01)
+          width:  Math.max(size.x, 0.01) * HITBOX_SCALE,
+          height: Math.max(size.y, 0.01) * HITBOX_SCALE,
+          depth:  Math.max(size.z, 0.01) * HITBOX_SCALE
         },
         scene
       );
@@ -196,8 +250,12 @@
       model.parent = collider;
       model.position = center.negate();
 
-      // Lift it up and give it a random tilt so falls look natural.
+      // Lift it up, move it a little left/right and forward/back
+      // (so items don't all land in one pile), and give it a random
+      // tilt so falls look natural.
       collider.position.y += DROP_HEIGHT;
+      collider.position.x += (Math.random() - 0.5) * 1.5;
+      collider.position.z += (Math.random() - 0.5) * 1.0;
       collider.rotation = new BABYLON.Vector3(
         Math.random() * Math.PI,
         Math.random() * Math.PI,
@@ -206,7 +264,7 @@
 
       // Remember what kind of trash this is (you'll use this for facts).
       // metadata is a free slot on any Babylon object for your own data.
-      collider.metadata = { type: ITEM_TYPE };
+      collider.metadata = { type: item.type };
 
       // Give it physics: mass 1 kg (it falls), a bit of bounce and friction.
       new BABYLON.PhysicsAggregate(
@@ -218,6 +276,29 @@
 
       return collider;
     }
+
+    // ============================================================
+    // SHOW A FACT
+    // Finds all facts whose "type" matches the destroyed item,
+    // picks one at random, and shows it in the pop-up.
+    // ============================================================
+    function showFact(type) {
+      // filter() keeps only the facts where the test is true.
+      const matches = FACTS.filter((fact) => fact.type === type);
+      if (matches.length === 0) return; // no facts for this item: do nothing
+
+      const fact = matches[Math.floor(Math.random() * matches.length)];
+
+      // Put the words into the two divs, then make the box visible.
+      document.getElementById("factText").textContent = fact.text;
+      document.getElementById("factSource").textContent = "Source: " + fact.source;
+      document.getElementById("factBox").style.display = "block";
+    }
+
+    // Clicking the fact box hides it again.
+    document.getElementById("factBox").onclick = () => {
+      document.getElementById("factBox").style.display = "none";
+    };
 
     // ============================================================
     // START EVERYTHING
@@ -239,38 +320,36 @@
           }
         }
       });
-scene.onPointerDown = (evt, pickResult) => {
-if (!pickResult.hit) return;
+      // --- SPLASH SCREEN: click to start ---
+      // Hide the splash, then drop the first few pieces of trash.
+      const splash = document.getElementById("splash");
+      splash.onclick = () => {
+        splash.style.display = "none";
+        for (let i = 0; i < START_ITEMS; i++) {
+          spawnItem(scene);
+        }
+      };
 
-  let mesh = pickResult.pickedMesh;
+      // --- CLICK TO DESTROY ---
+      scene.onPointerDown = (evt, pickResult) => {
+        if (!pickResult.hit) return;
 
-  while (mesh && !mesh.metadata?.type) {
-    mesh = mesh.parent;
-  }
-     if (!mesh) return;
+        let mesh = pickResult.pickedMesh;
 
-  console.log("Destroyed:", mesh.metadata.type);
+        // Climb up the parents until we find the collider with a trash type.
+        while (mesh && !mesh.metadata?.type) {
+          mesh = mesh.parent;
+        }
+        if (!mesh) return; // clicked the ground: do nothing
 
-  mesh.physicsBody.dispose();
-  mesh.dispose();
+        const type = mesh.metadata.type;
 
-  spawnItem(scene);
-};
-      // ==========================================================
-      // YOUR NEXT STEPS (we'll do these together)
-      //
-      // TODO 1: CLICK TO DESTROY
-      //   Hint: scene.onPointerDown = (evt, pickResult) => { ... }
-      //   pickResult.hit tells you if something was clicked, and
-      //   pickResult.pickedMesh is WHAT was clicked. Check whether it
-      //   has metadata.type (so you don't destroy the ground!), then
-      //   .dispose() it. (Disposing a parent disposes its children too.)
-      //
-      // TODO 2: SHOW A FACT
-      //   Load facts.json with fetch(), pick a fact whose tag matches
-      //   metadata.type, put the text into #factText and #factSource,
-      //   and set the #factBox style.display to "block".
-      // ==========================================================
+        mesh.physicsBody.dispose();
+        mesh.dispose();
+
+        showFact(type);    // pop up a fact about what was destroyed
+        spawnItem(scene);  // drop a new piece of trash
+      };
     });
   </script>
 </body>
