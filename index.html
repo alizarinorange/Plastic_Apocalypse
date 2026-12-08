@@ -304,18 +304,15 @@
     // Finds all facts whose "type" matches the destroyed item,
     // picks one at random, and shows it in the pop-up.
     // ============================================================
-    function showFact(type) {
-      // filter() keeps only the facts where the test is true.
-      const matches = FACTS.filter((fact) => fact.type === type);
-      if (matches.length === 0) return; // no facts for this item: do nothing
+    function showFact() {
+  if (FACTS.length === 0) return;
 
-      const fact = matches[Math.floor(Math.random() * matches.length)];
+  const fact = FACTS[Math.floor(Math.random() * FACTS.length)];
 
-      // Put the words into the two divs, then make the box visible.
-      document.getElementById("factText").textContent = fact.text;
-      document.getElementById("factSource").textContent = "Source: " + fact.source;
-      document.getElementById("factBox").style.display = "block";
-    }
+  document.getElementById("factText").textContent = fact.text;
+  document.getElementById("factSource").textContent = "Source: " + fact.source;
+  document.getElementById("factBox").style.display = "block";
+}
 
     // Clicking the fact box hides it again.
     document.getElementById("factBox").onclick = () => {
@@ -369,7 +366,7 @@
         mesh.physicsBody.dispose();
         mesh.dispose();
 
-        showFact(type);    // pop up a fact about what was destroyed
+        showFact();    // pop up a fact about what was destroyed
         spawnItem(scene);  // drop a new piece of trash
       };
     });
