@@ -181,7 +181,7 @@
 
   <!-- Splash screen: sits on top of everything until clicked -->
   <div id="splash">
-    <div class="start" id="startText">Click to start</div>
+    <div class="start" id="startText">Loading&hellip;</div>
     <a class="aboutLink" id="aboutLink" href="about.html">About &amp; credits</a>
   </div>
 
@@ -260,6 +260,21 @@
     // NEW: the counter's label. Change the word here.
     const COUNTER_LABEL = "Noticed";
 
+    // ---------- WOODS (new) ----------
+    // Positions are in meters, in Babylon's world. x and z are the spot on
+    // the ground; the height is worked out automatically from the terrain.
+    // The pond is in the middle of the clearing, around x 0, z 0.
+    const SCENE_FILE   = "plastic_scene.glb";
+    const SCENE_SCALE  = 2;        // 2 = the Blender scene at twice its size (about 20 m across)
+    const CAMERA_SPOT  = { x: -7.6, z: 3.0 };   // where the player stands: on the east bank
+    const EYE_HEIGHT   = 1.5;      // meters above the ground
+    const DROP_SPOT    = { x: -5.2, z: 3.0 };   // where trash falls: the edge of the pond
+    const DROP_SPREAD  = 1.5;      // how far apart drops land (meters, side to side)
+    const SKY_COLOR    = new BABYLON.Color3(0.75, 0.85, 0.95);  // also the fog color
+    const FOG_DENSITY  = 0.05;     // higher = thicker fog
+    const RING_TREES   = IS_PHONE ? 12 : 28;    // extra trees around the outside
+    const WATER_ALPHA  = 0.6;      // 1 = solid water, 0 = invisible
+
     // Sound
     const SOUND_FILE = "Sound/pop.wav";   // change this if the file is somewhere else
     const SOUND_VOLUME = 0.6;
@@ -299,31 +314,124 @@
     // ============================================================
     // CREATE THE SCENE
     // ============================================================
+    let groundPhysics = null;      // NEW: invisible copy of the woods ground that trash lands on
+    let dropY = DROP_HEIGHT;       // NEW: the height drops start from (set once the woods load)
+
+    // NEW: how high is the ground at this spot? Shoots an invisible line
+    // ("ray") straight down from the sky and sees where it hits the ground.
+    function groundHeightAt(x, z) {
+      const ray = new BABYLON.Ray(
+        new BABYLON.Vector3(x, 50, z),   // start 50 m up
+        new BABYLON.Vector3(0, -1, 0),   // point straight down
+        100                              // check 100 m
+      );
+      const hit = groundPhysics.intersects(ray, false);
+      return hit.hit ? hit.pickedPoint.y : 0;
+    }
+
+    // NEW: build the invisible physics copy of the woods ground.
+    // It copies the ground's triangles, moves them to where the ground
+    // really is in the world (scaled, flipped by the loader), and gives
+    // the copy a static MESH collider that follows the bumps and the pond basin.
+    function makeGroundPhysics(visual, scene) {
+      const data = BABYLON.VertexData.ExtractFromMesh(visual, true, true);
+      const vd = new BABYLON.VertexData();
+      vd.positions = Array.from(data.positions);
+      vd.indices = Array.from(data.indices);
+      vd.transform(visual.getWorldMatrix());
+
+      // Add every triangle a second time, facing the other way, so the
+      // collider works from both sides (no "falling through" surprises).
+      const n = vd.indices.length;
+      for (let i = 0; i < n; i += 3) {
+        vd.indices.push(vd.indices[i], vd.indices[i + 2], vd.indices[i + 1]);
+      }
+
+      const phys = new BABYLON.Mesh("groundPhysics", scene);
+      vd.applyToMesh(phys);
+      phys.isVisible = false;
+      phys.isPickable = false;
+      new BABYLON.PhysicsAggregate(phys, BABYLON.PhysicsShapeType.MESH, { mass: 0 }, scene);
+      return phys;
+    }
+
+    // NEW: flat ground all around the clearing, fading into the fog.
+    // It's four big rectangles around a square hole, so it doesn't cover the pond.
+    function makeOuterGround(material, scene) {
+      const H = 7.2;   // half the width of the hole in the middle (meters)
+      const O = 60;    // how far out it goes (meters)
+      const pieces = [
+        // [width, depth, center x, center z]
+        [2 * O, O - H, 0, (H + O) / 2],     // north
+        [2 * O, O - H, 0, -(H + O) / 2],    // south
+        [O - H, 2 * H, (H + O) / 2, 0],     // east
+        [O - H, 2 * H, -(H + O) / 2, 0]     // west
+      ].map(([w, d, x, z]) => {
+        const g = BABYLON.MeshBuilder.CreateGround("outer", { width: w, height: d }, scene);
+        g.position.set(x, 0, z);
+        // Repeat the ground texture about every 5 m instead of stretching it.
+        const uvs = g.getVerticesData(BABYLON.VertexBuffer.UVKind);
+        for (let i = 0; i < uvs.length; i += 2) { uvs[i] *= w / 5; uvs[i + 1] *= d / 5; }
+        g.setVerticesData(BABYLON.VertexBuffer.UVKind, uvs);
+        return g;
+      });
+      const outer = BABYLON.Mesh.MergeMeshes(pieces, true);   // four pieces → one mesh
+      outer.name = "outerGround";
+      outer.position.y = -0.2 * SCENE_SCALE;   // just under the edge of the clearing
+      outer.material = material;               // same soil as the clearing
+      outer.isPickable = false;
+      outer.freezeWorldMatrix();
+    }
+
+    // NEW: copies of the clearing's trees in a ring outside it.
+    // "instantiateHierarchy" makes a cheap copy of a tree and its leaves
+    // (like dragging a prefab into a Unity scene again).
+    function makeTreeRing(meshes, woodsRoot) {
+      const trees = meshes.filter((m) => m.name.startsWith("Bark") && m.parent === woodsRoot);
+      if (trees.length === 0) return;
+      for (let i = 0; i < RING_TREES; i++) {
+        const source = trees[i % trees.length];
+        const tree = source.instantiateHierarchy(woodsRoot);
+        if (!tree) continue;
+        // Spread them around a circle, a bit uneven so it doesn't look planted.
+        // (These numbers are in the Blender scene's units: × SCENE_SCALE = meters.)
+        const angle = (i / RING_TREES) * Math.PI * 2 + Math.random() * 0.2;
+        const r = 5.6 + Math.random() * 3;
+        tree.position = new BABYLON.Vector3(Math.cos(angle) * r, -0.2, Math.sin(angle) * r);
+        tree.scaling = source.scaling.scale(0.9 + Math.random() * 0.5);
+      }
+    }
+
     async function createScene() {
       const scene = new BABYLON.Scene(engine);
-      scene.clearColor = new BABYLON.Color4(0.75, 0.85, 0.95, 1); // sky blue background
+      scene.clearColor = BABYLON.Color4.FromColor3(SKY_COLOR, 1);   // sky
 
-      // --- CAMERA ---
-      // ArcRotateCamera orbits around a target point.
-      const camera = new BABYLON.ArcRotateCamera(
-        "camera",
-        -Math.PI / 2,       // looking from the front
-        Math.PI / 2.5,      // slightly above
-        3,                  // 3 meters away
-        new BABYLON.Vector3(0, .3, 0),
-        scene
-      );
-      camera.attachControl(canvas, true); // mouse drag to orbit, wheel to zoom
-      camera.wheelPrecision = 50;         // higher = slower zooming
-      camera.minZ = 0.01;                 // near clipping plane (helps with small objects)
+      // NEW: FOG. Things fade into the sky color the farther away they are,
+      // which hides the edge of the world. EXP2 = thickens smoothly with distance.
+      scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+      scene.fogDensity = FOG_DENSITY;
+      scene.fogColor = SKY_COLOR;
+
+      // NEW (speed): only check what's under the pointer when you click,
+      // not every time the mouse moves. With thousands of grass clumps
+      // in the scene, that check was being done constantly for nothing.
+      scene.skipPointerMovePicking = true;
 
       // --- LIGHT ---
+      // Soft light from the sky...
       const light = new BABYLON.HemisphericLight(
         "light",
         new BABYLON.Vector3(0.3, 1, 0.2),
         scene
       );
       light.intensity = 1.0;
+      // NEW: ...plus a gentle sun from one side, so shapes read better.
+      const sun = new BABYLON.DirectionalLight(
+        "sun",
+        new BABYLON.Vector3(-0.3, -1, 0.4),   // the direction the light travels
+        scene
+      );
+      sun.intensity = 0.6;
 
       // --- PHYSICS ---
       const havok = await HavokPhysics();
@@ -332,18 +440,77 @@
         new BABYLON.HavokPlugin(true, havok)
       );
 
-      // --- GROUND ---
-      const ground = BABYLON.MeshBuilder.CreateGround(
-        "ground",
-        { width: 10, height: 10 },
+      // ============================================================
+      // NEW: THE WOODS
+      // ============================================================
+      // Load the Blender scene. meshes[0] is its "__root__" parent,
+      // so scaling that scales the whole clearing at once.
+      const woods = await BABYLON.SceneLoader.ImportMeshAsync("", "", SCENE_FILE, scene);
+      const woodsRoot = woods.meshes[0];
+      woodsRoot.scaling.scaleInPlace(SCENE_SCALE);
+      woods.meshes.forEach((m) => {
+        m.computeWorldMatrix(true);   // apply the new size now
+        m.isPickable = false;         // scenery can't be clicked (and clicks are faster)
+      });
+
+      // GROUND PHYSICS: an invisible copy of the terrain's shape that trash lands on.
+      // (Like a Mesh Collider in Unity, on a hidden copy of the ground.)
+      groundPhysics = makeGroundPhysics(scene.getMeshByName("Ground"), scene);
+
+      // WATER: no physics, so trash sinks to the bottom of the pond and stays
+      // there, visible through the water: plastic gone "away".
+      // The original water bends light (refraction), which costs a whole extra
+      // render of the scene every frame. Plain see-through water is much cheaper.
+      const water = scene.getMeshByName("Water");
+      if (water && water.material) {
+        if (water.material.subSurface) water.material.subSurface.isRefractionEnabled = false;
+        water.material.alpha = WATER_ALPHA;
+      }
+
+      // PHONES: remove about half the grass clumps to save work.
+      if (IS_PHONE) {
+        woods.meshes.forEach((m) => {
+          if (m.name.startsWith("Grass") && m.getClassName() === "InstancedMesh" && Math.random() < 0.5) {
+            m.dispose();
+          }
+        });
+      }
+
+      // BEYOND THE CLEARING: ground that stretches out into the fog,
+      // and a ring of copied trees, so you can turn all the way around.
+      makeOuterGround(scene.getMeshByName("Ground").material, scene);
+      makeTreeRing(woods.meshes, woodsRoot);
+
+      // Nothing in the woods ever moves, so tell Babylon to stop
+      // recalculating where each piece is every frame (a big saving).
+      woodsRoot.getChildMeshes(false).forEach((m) => m.freezeWorldMatrix());
+
+      // ============================================================
+      // NEW: CAMERA. You stand still on the bank and look around.
+      // UniversalCamera is a first-person camera (like Unity's FPS controller
+      // camera). We remove the inputs that would let it walk or zoom, so
+      // dragging (mouse or finger) only turns your head.
+      // ============================================================
+      const eyeY = groundHeightAt(CAMERA_SPOT.x, CAMERA_SPOT.z) + EYE_HEIGHT;
+      const camera = new BABYLON.UniversalCamera(
+        "camera",
+        new BABYLON.Vector3(CAMERA_SPOT.x, eyeY, CAMERA_SPOT.z),
         scene
       );
-      new BABYLON.PhysicsAggregate(
-        ground,
-        BABYLON.PhysicsShapeType.BOX,
-        { mass: 0 },
-        scene
-      );
+      camera.inputs.removeByType("FreeCameraKeyboardMoveInput");  // no walking with arrow keys
+      camera.inputs.removeByType("FreeCameraMouseWheelInput");    // no zooming with the wheel
+      camera.inputs.removeByType("FreeCameraGamepadInput");
+      if (camera.inputs.attached.touch) {
+        camera.inputs.attached.touch.singleFingerRotate = true;   // one finger turns, doesn't walk
+      }
+      camera.attachControl(canvas, true);
+      camera.minZ = 0.05;   // near clipping plane (helps with small objects)
+      camera.maxZ = 200;    // far clipping plane
+
+      // Face the drop spot when the game starts.
+      const dropGroundY = groundHeightAt(DROP_SPOT.x, DROP_SPOT.z);
+      camera.setTarget(new BABYLON.Vector3(DROP_SPOT.x, dropGroundY, DROP_SPOT.z));
+      dropY = dropGroundY + DROP_HEIGHT;
 
       // --- LOAD THE FACTS ---
       const response = await fetch("facts.json");
@@ -427,10 +594,13 @@
       model.parent = collider;
       model.position = center.negate();
 
-      // Lift it up, spread it out a little, give it a random tilt.
-      collider.position.y += DROP_HEIGHT;
-      collider.position.x += (Math.random() - 0.5) * 1.5;
-      collider.position.z += (Math.random() - 0.5) * 1.0;
+      // CHANGED: move it above the drop spot (a little to the side, at random)
+      // and give it a random tilt.
+      collider.position = new BABYLON.Vector3(
+        DROP_SPOT.x + (Math.random() - 0.5) * DROP_SPREAD,
+        dropY,
+        DROP_SPOT.z + (Math.random() - 0.5) * DROP_SPREAD
+      );
       collider.rotation = new BABYLON.Vector3(
         Math.random() * Math.PI,
         Math.random() * Math.PI,
@@ -611,7 +781,6 @@
 
     // NEW: on phones, say "tap" instead of "click".
     if (IS_PHONE) {
-      document.getElementById("startText").textContent = "Tap to start";
       document.getElementById("factHint").textContent = "tap to close";
     }
 
@@ -623,6 +792,10 @@
     // START EVERYTHING
     // ============================================================
     createScene().then((scene) => {
+      // NEW: everything is loaded, so swap "Loading…" for the start button text.
+      // (Clicking the splash before this point does nothing.)
+      document.getElementById("startText").textContent = IS_PHONE ? "Tap to start" : "Click to start";
+
       // The render loop: like Unity's Update(), runs every frame.
       engine.runRenderLoop(() => scene.render());
 
