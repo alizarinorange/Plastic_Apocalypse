@@ -14,11 +14,25 @@
   <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
   <!-- Havok physics engine (the same Havok used in many commercial games) -->
   <script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
-  <!-- Inspector: Babylon's version of Unity's Hierarchy + Inspector panels.
-       Press "I" in the game to toggle it. Great for debugging. -->
-  <script src="https://cdn.babylonjs.com/inspector/babylon.inspector.bundle.js"></script>
+  <!-- CHANGED: the Inspector is no longer loaded here. It's a big file that
+       players never use. Pressing "I" still opens it: Babylon downloads it
+       the first time you ask for it. -->
 
   <style>
+    /* NEW: the game's colors and font, in one place.
+       These are "CSS variables": write var(--ember) anywhere below
+       to use the color. Change a color here and it changes everywhere.
+       Colors were picked from the splash image. */
+    :root {
+      --ink:   #0a0d18;   /* the near-black navy behind the fire */
+      --ember: #ff6a1a;   /* bright orange flame */
+      --coal:  #b3200c;   /* deep red */
+      --glow:  #ffb347;   /* warm yellow highlight */
+      /* Lucida Sans is built into Windows. If a computer doesn't have it,
+         the browser tries the next name in the list, then any sans-serif. */
+      --font: "Lucida Sans", "Lucida Sans Unicode", "Lucida Grande", sans-serif;
+    }
+
     /* Make the 3D canvas fill the whole browser window */
     html, body {
       margin: 0;
@@ -26,59 +40,137 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      font-family: system-ui, sans-serif;
+      font-family: var(--font);
+      background: var(--ink);
     }
     #renderCanvas {
       width: 100%;
       height: 100%;
       display: block;
       touch-action: none; /* stops the page from scrolling on touch devices */
+      outline: none;
     }
 
-    /* The fact pop-up. It's plain HTML sitting ON TOP of the 3D canvas.
-       display:none hides it until you show it from JavaScript. */
+    /* ---------- FACT BOX (restyled to match the splash) ----------
+       Plain HTML sitting ON TOP of the 3D canvas.
+       display:none hides it until JavaScript shows it. */
     #factBox {
       position: absolute;
-      left: 20px;        /* top-left corner, out of the way of the falling trash */
+      z-index: 8;
+      left: 20px;
       top: 20px;
-      max-width: 340px;
-      background: rgba(0, 0, 0, 0.8);
-      color: white;
-      padding: 16px 20px;
-      border-radius: 10px;
-      font-size: 18px;
-      line-height: 1.4;
+      max-width: min(360px, calc(100vw - 40px)); /* never wider than the screen */
+      /* dark navy fading into deep red, like the splash's sky into fire */
+      background: linear-gradient(160deg, rgba(10,13,24,0.94) 0%, rgba(40,10,6,0.94) 100%);
+      color: #fbeee0;
+      border-left: 4px solid var(--ember);
+      box-shadow: 0 0 24px rgba(255,106,26,0.35);   /* soft orange glow */
+      padding: 16px 20px 12px;
+      border-radius: 6px;
+      font-size: 17px;
+      line-height: 1.45;
       display: none;
       cursor: pointer; /* shows a hand: clicking the box closes it */
     }
+    /* "show" is a class JavaScript adds; it plays the fade-in below */
+    #factBox.show {
+      display: block;
+      animation: emberIn 0.35s ease-out;
+    }
+    @keyframes emberIn {
+      from { opacity: 0; transform: translateY(-8px); box-shadow: 0 0 60px rgba(255,106,26,0.8); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
     #factBox .source {
       font-size: 13px;
-      opacity: 0.7;
-      margin-top: 8px;
+      color: var(--glow);
+      opacity: 0.85;
+      margin-top: 10px;
+    }
+    #factBox .hint {
+      font-size: 11px;
+      opacity: 0.5;
+      margin-top: 6px;
+      text-align: right;
     }
 
-    /* SPLASH SCREEN: covers the whole window until the player clicks.
-       Your splash image is the background. If the image is missing,
-       you just see a dark screen with "Click to start". */
+    /* ---------- NEW: HUD (counter + sound button), top right ---------- */
+    #hud {
+      position: absolute;
+      z-index: 10;          /* above everything, even the splash */
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .pill {
+      background: rgba(10,13,24,0.85);
+      color: #fbeee0;
+      border: 1px solid rgba(255,106,26,0.6);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 15px;
+    }
+    #counter { display: none; }        /* hidden until the game starts */
+    #counter b { color: var(--glow); }
+    #soundBtn {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #soundBtn svg { width: 22px; height: 22px; }
+
+    /* SPLASH SCREEN: covers the whole window until the player clicks. */
     #splash {
       position: absolute;
+      z-index: 5;
       inset: 0;                      /* stretch to all four edges */
-      background-color: #102030;
-      background-image: url("splash.png");  /* <-- your image file name */
+      background-color: var(--ink);
+      background-image: url("splash.jpg");  /* CHANGED: the small JPEG */
       background-size: cover;        /* fill the screen, crop if needed */
       background-position: center;
       cursor: pointer;
       display: flex;
-      align-items: flex-end;         /* puts the text at the bottom */
-      justify-content: center;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;     /* puts the text at the bottom */
     }
     #splash .start {
       color: white;
       font-size: 24px;
-      background: rgba(0, 0, 0, 0.6);
+      background: rgba(10,13,24,0.75);
+      border: 1px solid var(--ember);
       padding: 10px 24px;
-      border-radius: 8px;
-      margin-bottom: 40px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+    /* NEW: link to the About page, under the start button */
+    #splash .aboutLink {
+      color: var(--glow);
+      font-size: 15px;
+      margin-bottom: 28px;
+      background: rgba(10,13,24,0.75);
+      padding: 4px 12px;
+      border-radius: 4px;
+    }
+
+    /* NEW: on narrow screens (phones), move the fact box to the bottom
+       so it doesn't collide with the counter at the top. */
+    @media (max-width: 600px) {
+      #factBox {
+        top: auto;
+        bottom: 12px;
+        left: 12px;
+        right: 12px;
+        max-width: none;
+        font-size: 15px;
+      }
+      #splash .start { font-size: 20px; }
     }
   </style>
 </head>
@@ -89,13 +181,21 @@
 
   <!-- Splash screen: sits on top of everything until clicked -->
   <div id="splash">
-    <div class="start">Click to start</div>
+    <div class="start" id="startText">Click to start</div>
+    <a class="aboutLink" id="aboutLink" href="about.html">About &amp; credits</a>
+  </div>
+
+  <!-- NEW: HUD. The counter and the sound button. -->
+  <div id="hud">
+    <div class="pill" id="counter"><span id="counterLabel"></span>: <b id="counterValue">0</b></div>
+    <button class="pill" id="soundBtn" aria-label="Sound on/off"></button>
   </div>
 
   <!-- Fact overlay (hidden until something is destroyed) -->
   <div id="factBox">
     <div id="factText"></div>
     <div id="factSource" class="source"></div>
+    <div class="hint" id="factHint">click to close</div>
   </div>
 
   <script>
@@ -106,10 +206,9 @@
 
     // ALL THE TRASH. Each item has:
     //   file:  the GLB file name, EXACTLY as it is on GitHub (capitals matter!)
-    //   type:  the tag that matches "type" in facts.json
+    //   type:  a tag for this kind of item
     //   scale: size multiplier. 1 = as exported from Blender, 2 = twice as big.
-    //          Tweak these until the items look right next to each other.
-    // To add a new item later: add a line here + facts with the same type.
+    // Listing an item several times makes it drop more often.
     const ITEMS = [
       { file: "Small_Water_Bottle.glb", type: "small_water_bottle", scale: 1   },
       { file: "Small_Water_Bottle.glb", type: "small_water_bottle", scale: 1   },
@@ -119,26 +218,51 @@
       { file: "Dome_Cup.glb",           type: "dome_cup",           scale: 4 },
       { file: "Dome_Cup.glb",           type: "dome_cup",           scale: 4 },
       { file: "Small_Chip_Bag.glb",     type: "small_chip_bag",     scale: 2.2 },
-      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec", scale: 2 },
-      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec", scale: 2 },
-      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec", scale: 2 },
-      { file: "16oz_hotcup_dec.glb",    type: "16oz_hotcup_dec", scale: 2 },
-      { file: "20oz_hotcup_dec.glb",    type: "20oz_hotcup_dec", scale: 2 },
+      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec",    scale: 2 },
+      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec",    scale: 2 },
+      { file: "12oz_hotcup_dec.glb",    type: "12oz_hotcup_dec",    scale: 2 },
+      { file: "16oz_hotcup_dec.glb",    type: "16oz_hotcup_dec",    scale: 2 },
+      { file: "20oz_hotcup_dec.glb",    type: "20oz_hotcup_dec",    scale: 2 },
       { file: "clamshell_container.glb", type: "clamshell_container", scale: 2 },
       { file: "clamshell_container.glb", type: "clamshell_container", scale: 2 },
       { file: "clamshell_container.glb", type: "clamshell_container", scale: 2 },
-      { file: "detergent_dec.glb", type: "detergent_dec", scale: 2 },
+      { file: "detergent_dec.glb",      type: "detergent_dec",      scale: 2 },
       { file: "fliptop_bottle_dec.glb", type: "fliptop_bottle_dec", scale: 2 },
-      { file: "gallon_jug_dec.glb", type: "gallon_jug_dec", scale: 2 },
-     { file: "pump_bottle.glb", type: "pump_bottle", scale: 2 },
-     { file: "red_solo_cup_dec.glb", type: "red_solo_cup_dec", scale: 2 },
-     {file: "detergent_blue_dec.glb", type: "detergent_blue_dec", scale: 2}
-   
+      { file: "gallon_jug_dec.glb",     type: "gallon_jug_dec",     scale: 2 },
+      { file: "pump_bottle.glb",        type: "pump_bottle",        scale: 2 },
+      { file: "red_solo_cup_dec.glb",   type: "red_solo_cup_dec",   scale: 2 },
+      { file: "detergent_blue_dec.glb", type: "detergent_blue_dec", scale: 2 }
     ];
 
     const DROP_HEIGHT   = 3;    // meters above the ground to start from
-    const START_ITEMS   = 12;    // how many pieces of trash drop at the start
+    const START_ITEMS   = 12;   // how many pieces of trash drop at the start
     const HITBOX_SCALE  = 1.3;  // 1.3 = clickable box is 30% bigger than the model
+
+    // Timed drops
+    let dropDelay = 3000;       // wait before the next drop, in milliseconds (3000 = 3 seconds)
+    const MIN_DELAY = 400;      // the shortest the wait can ever get
+    const SPEEDUP = 0.9;        // each wait is 90% of the one before
+
+    // NEW: is this a phone or tablet? "pointer: coarse" means a finger,
+    // not a mouse. Phones get lighter settings below.
+    const IS_PHONE = window.matchMedia("(pointer: coarse)").matches;
+
+    // Shards
+    const MAX_SHARDS = IS_PHONE ? 100 : 300;   // CHANGED: fewer on phones
+    const SHARD_SCALE = 1;                      // make shards bigger or smaller here
+
+    // NEW: how many whole items keep full physics at once. Past this,
+    // the OLDEST items are frozen in place: still there, still clickable,
+    // still solid for new trash to land on, but no longer simulated.
+    // The pile stays; the computer does less work.
+    const MAX_MOVING_ITEMS = IS_PHONE ? 25 : 60;
+
+    // NEW: the counter's label. Change the word here.
+    const COUNTER_LABEL = "Noticed";
+
+    // Sound
+    const SOUND_FILE = "Sound/pop.wav";   // change this if the file is somewhere else
+    const SOUND_VOLUME = 0.6;
 
     // The facts get loaded into this list when the game starts.
     let FACTS = [];
@@ -146,25 +270,41 @@
     // ============================================================
     // ENGINE SETUP
     // The Engine is the connection between Babylon and the browser's GPU.
-    // (Unity hides this from you; in Babylon you create it yourself.)
     // ============================================================
     const canvas = document.getElementById("renderCanvas");
     const engine = new BABYLON.Engine(canvas, true); // true = antialiasing
 
     // ============================================================
+    // NEW: MODEL CACHE (load each file once, copy it after that)
+    // Before, every new piece of trash downloaded and decoded its whole
+    // GLB file again. Now each file is loaded ONCE into an
+    // "AssetContainer" (like a prefab in Unity sitting in your Project
+    // panel, not in the scene). Each drop makes a copy of it, which is
+    // much faster, especially on phones.
+    // ============================================================
+    const modelCache = {};   // file name -> the loaded container
+
+    function getModel(file, scene) {
+      // The first time we ask for a file, start loading it and remember
+      // the "promise" (a ticket for something that will be ready later).
+      // Every later ask gets the same ticket, so nothing loads twice.
+      if (!modelCache[file]) {
+        modelCache[file] = BABYLON.SceneLoader.LoadAssetContainerAsync(
+          MODEL_FOLDER, file, scene
+        );
+      }
+      return modelCache[file];
+    }
+
+    // ============================================================
     // CREATE THE SCENE
-    // Like a Unity Scene: holds the camera, lights, meshes and physics.
-    // It's "async" because loading physics and models takes a moment,
-    // and "await" means "wait for this to finish before moving on."
     // ============================================================
     async function createScene() {
       const scene = new BABYLON.Scene(engine);
       scene.clearColor = new BABYLON.Color4(0.75, 0.85, 0.95, 1); // sky blue background
 
       // --- CAMERA ---
-      // ArcRotateCamera orbits around a target point. Handy while developing,
-      // because you can drag to look around. Arguments:
-      // name, horizontal angle, vertical angle, distance, target point, scene
+      // ArcRotateCamera orbits around a target point.
       const camera = new BABYLON.ArcRotateCamera(
         "camera",
         -Math.PI / 2,       // looking from the front
@@ -178,8 +318,6 @@
       camera.minZ = 0.01;                 // near clipping plane (helps with small objects)
 
       // --- LIGHT ---
-      // HemisphericLight = soft ambient light from the sky direction.
-      // Good all-purpose light; no shadows.
       const light = new BABYLON.HemisphericLight(
         "light",
         new BABYLON.Vector3(0.3, 1, 0.2),
@@ -188,7 +326,6 @@
       light.intensity = 1.0;
 
       // --- PHYSICS ---
-      // Load Havok, then turn physics on with normal Earth gravity.
       const havok = await HavokPhysics();
       scene.enablePhysics(
         new BABYLON.Vector3(0, -9.81, 0),
@@ -196,8 +333,6 @@
       );
 
       // --- GROUND ---
-      // A flat 10x10 m plane. The PhysicsAggregate is like adding a Rigidbody
-      // + Collider in Unity. mass: 0 means "static": it never moves.
       const ground = BABYLON.MeshBuilder.CreateGround(
         "ground",
         { width: 10, height: 10 },
@@ -211,72 +346,71 @@
       );
 
       // --- LOAD THE FACTS ---
-      // fetch() asks the web server for facts.json; .json() turns the
-      // text into a JavaScript list we can search.
       const response = await fetch("facts.json");
       FACTS = await response.json();
-  const shardResult = await BABYLON.SceneLoader.ImportMeshAsync("", MODEL_FOLDER, "shard.glb", scene);
-  shardTemplate = shardResult.meshes[1];
-  shardTemplate.setParent(null);
-  shardTemplate.scaling.scaleInPlace(SHARD_SCALE);
-  shardTemplate.bakeCurrentTransformIntoVertices();
-  shardTemplate.refreshBoundingInfo();
-  shardResult.meshes[0].dispose();
 
-  const shardMat = new BABYLON.StandardMaterial("shardMat", scene);
-   shardMat.diffuseColor = new BABYLON.Color3(1, 0.35, 0);
-  shardMat.emissiveColor = new BABYLON.Color3(0.4, 0.12, 0);
-  shardMat.backFaceCulling = false;
-  shardTemplate.material = shardMat;
-  shardTemplate.setEnabled(false);
+      // --- LOAD THE SHARD (once; every shard is a copy of this one) ---
+      const shardResult = await BABYLON.SceneLoader.ImportMeshAsync("", MODEL_FOLDER, "shard.glb", scene);
+      shardTemplate = shardResult.meshes[1];
+      shardTemplate.setParent(null);
+      shardTemplate.scaling.scaleInPlace(SHARD_SCALE);
+      shardTemplate.bakeCurrentTransformIntoVertices();
+      shardTemplate.refreshBoundingInfo();
+      shardResult.meshes[0].dispose();
 
-  const ext = shardTemplate.getBoundingInfo().boundingBox.extendSize;
-  shardSize = new BABYLON.Vector3(
-    Math.max(ext.x * 2, 0.01),
-    Math.max(ext.y * 2, 0.01),
-    Math.max(ext.z * 2, 0.01)
-  );
-      // (No trash yet: it starts dropping when the player clicks the splash.)
+      const shardMat = new BABYLON.StandardMaterial("shardMat", scene);
+      shardMat.diffuseColor = new BABYLON.Color3(1, 0.35, 0);
+      shardMat.emissiveColor = new BABYLON.Color3(0.4, 0.12, 0);
+      shardMat.backFaceCulling = false;
+      shardTemplate.material = shardMat;
+      shardTemplate.setEnabled(false);
+
+      const ext = shardTemplate.getBoundingInfo().boundingBox.extendSize;
+      shardSize = new BABYLON.Vector3(
+        Math.max(ext.x * 2, 0.01),
+        Math.max(ext.y * 2, 0.01),
+        Math.max(ext.z * 2, 0.01)
+      );
+
+      // NEW: start loading every trash model in the background now, while
+      // the player is still looking at the splash. No "await": we don't
+      // wait for them here, so the splash shows up right away.
+      ITEMS.forEach((item) => getModel(item.file, scene));
+
       return scene;
     }
 
     // ============================================================
     // SPAWN ONE ITEM
-    // Loads a GLB, wraps it in an invisible box collider, and drops it.
-    //
-    // Why the invisible box? Imported models are usually several meshes
-    // under one "__root__" node. Giving physics ONE simple box to work with
-    // is much more stable and faster than using the model's real shape.
-    // (Same idea as putting a Box Collider on a complex prefab in Unity.)
+    // Copies a loaded model, wraps it in an invisible box collider, and drops it.
     // ============================================================
+    const movingItems = [];   // NEW: items that still have full physics, oldest first
+
     async function spawnItem(scene) {
       // Pick a random item from the ITEMS list.
-      // Math.random() gives a number from 0 up to (not including) 1;
-      // times the list length, rounded down = a random position in the list.
       const item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
 
-      // Load the file. result.meshes[0] is the "__root__" parent of everything.
-      // (If the browser console ever says SceneLoader is undefined or
-      // deprecated, tell Claude: the newer API is BABYLON.ImportMeshAsync.)
-      const result = await BABYLON.SceneLoader.ImportMeshAsync(
-        "", MODEL_FOLDER, item.file, scene
+      // CHANGED: get the loaded file from the cache (loads it only the first
+      // time), then make a copy of it in the scene.
+      // doNotInstantiate: true = make real copies that share the same mesh data.
+      const container = await getModel(item.file, scene);
+      const copy = container.instantiateModelsToScene(
+        (name) => name, false, { doNotInstantiate: true }
       );
-      const model = result.meshes[0];
+      const model = copy.rootNodes[0];   // the "__root__" parent of the copy
 
       // Resize the model by this item's scale BEFORE measuring it,
-      // so the hitbox matches the new size. scaleInPlace multiplies
-      // the x, y and z scale all at once.
+      // so the hitbox matches the new size.
       model.scaling.scaleInPlace(item.scale);
-      result.meshes.forEach((m) => m.computeWorldMatrix(true)); // apply the new size now
+      model.computeWorldMatrix(true);
+      model.getChildMeshes().forEach((m) => m.computeWorldMatrix(true));
 
       // Measure the model: min and max corners of its bounding box.
       const { min, max } = model.getHierarchyBoundingVectors();
       const size = max.subtract(min);
       const center = min.add(max).scale(0.5);
 
-      // Make the invisible collider box a bit BIGGER than the model
-      // (HITBOX_SCALE), so it's easier to click.
-      // (Math.max avoids a zero-thickness box for very flat items.)
+      // Invisible collider box, a bit BIGGER than the model so it's easier to click.
       const collider = BABYLON.MeshBuilder.CreateBox(
         "collider_" + item.type,
         {
@@ -286,20 +420,14 @@
         },
         scene
       );
-      // visibility = 0 makes it see-through but still CLICKABLE.
-      // (isVisible = false would make it unclickable.)
-      // Tip: set it to 0.3 temporarily to see the box around your model.
-      collider.visibility = 0;
+      collider.visibility = 0;   // see-through but still CLICKABLE (0.3 to see it)
 
       // Put the box where the model is, then make the model its child.
-      // The model's offset keeps it centered inside the box.
       collider.position = center.clone();
       model.parent = collider;
       model.position = center.negate();
 
-      // Lift it up, move it a little left/right and forward/back
-      // (so items don't all land in one pile), and give it a random
-      // tilt so falls look natural.
+      // Lift it up, spread it out a little, give it a random tilt.
       collider.position.y += DROP_HEIGHT;
       collider.position.x += (Math.random() - 0.5) * 1.5;
       collider.position.z += (Math.random() - 0.5) * 1.0;
@@ -309,113 +437,187 @@
         Math.random() * Math.PI
       );
 
-      // Remember what kind of trash this is (you'll use this for facts).
-      // metadata is a free slot on any Babylon object for your own data.
-      collider.metadata = { type: item.type };
-
       // Give it physics: mass 1 kg (it falls), a bit of bounce and friction.
-      new BABYLON.PhysicsAggregate(
+      const agg = new BABYLON.PhysicsAggregate(
         collider,
         BABYLON.PhysicsShapeType.BOX,
         { mass: 1, restitution: 0.3, friction: 0.6 },
         scene
       );
 
+      // Remember what kind of trash this is, and its physics, for clicking later.
+      collider.metadata = { type: item.type, agg: agg };
+
+      // NEW: too many moving items? Freeze the oldest one where it lies.
+      // STATIC = like mass 0: it stays put, but things still land on it.
+      movingItems.push(agg);
+      if (movingItems.length > MAX_MOVING_ITEMS) {
+        const oldest = movingItems.shift();
+        oldest.body.setMotionType(BABYLON.PhysicsMotionType.STATIC);
+      }
+
       return collider;
     }
-let dropDelay = 3000;     // wait before the next drop, in milliseconds (3000 = 3 seconds)
-const MIN_DELAY = 400;    // the shortest the wait can ever get
-const SPEEDUP = 0.9;     // each wait is 90% of the one before
-let shardTemplate = null;   // the one loaded shard that all copies are made from
-let shardSize = null;       // the size of the shard's physics box
-const shardBodies = [];     // every shard currently in the scene, oldest first
-const MAX_SHARDS = 300;     // the most shards allowed at once
-const SHARD_SCALE = 1;      // make shards bigger or smaller here
-const SOUND_FILE = "Sound/pop.wav";   // change this if the file is somewhere else
-const explosionSound = new Audio(SOUND_FILE);
 
-function playExplosion() {
-  const s = explosionSound.cloneNode();
-  s.preservesPitch = false;
-  s.playbackRate = 0.85 + Math.random() * 0.3;
-  s.volume = 0.6;
-  s.play();
-}
-function scheduleDrop(scene) {
-  spawnItem(scene);
-  dropDelay = Math.max(MIN_DELAY, dropDelay * SPEEDUP);
-  setTimeout(() => scheduleDrop(scene), dropDelay);
-}
-function explodeIntoShards(position, scene) {
-  if (!shardTemplate) return;
+    function scheduleDrop(scene) {
+      spawnItem(scene);
+      dropDelay = Math.max(MIN_DELAY, dropDelay * SPEEDUP);
+      setTimeout(() => scheduleDrop(scene), dropDelay);
+    }
 
-  const count = 5 + Math.floor(Math.random() * 6);   // 5 to 10 shards
-
-  for (let i = 0; i < count; i++) {
-    const shard = shardTemplate.clone("shard");
-    shard.setEnabled(true);
-    shard.isPickable = false;
-
-    shard.position = position.add(new BABYLON.Vector3(
-      (Math.random() - 0.5) * 0.1,
-      (Math.random() - 0.5) * 0.1,
-      (Math.random() - 0.5) * 0.1
-    ));
-    shard.rotationQuaternion = BABYLON.Quaternion.FromEulerAngles(
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2
-    );
-
-    const agg = new BABYLON.PhysicsAggregate(
-      shard,
-      BABYLON.PhysicsShapeType.BOX,
-      { mass: 0.02, restitution: 0.2, friction: 0.8, extents: shardSize },
-      scene
-    );
-
-    const push = new BABYLON.Vector3(
-      Math.random() - 0.5,
-      0.5 + Math.random() * 0.5,
-      Math.random() - 0.5
-    ).normalize().scale(1.5 + Math.random() * 1.5);
-    agg.body.setLinearVelocity(push);
-
-    agg.body.setAngularVelocity(new BABYLON.Vector3(
-      (Math.random() - 0.5) * 20,
-      (Math.random() - 0.5) * 20,
-      (Math.random() - 0.5) * 20
-    ));
-
-    shardBodies.push(agg);
-  }
-
-  while (shardBodies.length > MAX_SHARDS) {
-    const oldest = shardBodies.shift();
-    const node = oldest.transformNode;
-    oldest.dispose();
-    node.dispose();
-  }
-}
     // ============================================================
-    // SHOW A FACT
-    // Finds all facts whose "type" matches the destroyed item,
-    // picks one at random, and shows it in the pop-up.
+    // SHARDS
+    // ============================================================
+    let shardTemplate = null;   // the one loaded shard that all copies are made from
+    let shardSize = null;       // the size of the shard's physics box
+    const shardBodies = [];     // every shard currently in the scene, oldest first
+
+    function explodeIntoShards(position, scene) {
+      if (!shardTemplate) return;
+
+      const count = 5 + Math.floor(Math.random() * 6);   // 5 to 10 shards
+
+      for (let i = 0; i < count; i++) {
+        const shard = shardTemplate.clone("shard");
+        shard.setEnabled(true);
+        shard.isPickable = false;
+
+        shard.position = position.add(new BABYLON.Vector3(
+          (Math.random() - 0.5) * 0.1,
+          (Math.random() - 0.5) * 0.1,
+          (Math.random() - 0.5) * 0.1
+        ));
+        shard.rotationQuaternion = BABYLON.Quaternion.FromEulerAngles(
+          Math.random() * Math.PI * 2,
+          Math.random() * Math.PI * 2,
+          Math.random() * Math.PI * 2
+        );
+
+        const agg = new BABYLON.PhysicsAggregate(
+          shard,
+          BABYLON.PhysicsShapeType.BOX,
+          { mass: 0.02, restitution: 0.2, friction: 0.8, extents: shardSize },
+          scene
+        );
+
+        const push = new BABYLON.Vector3(
+          Math.random() - 0.5,
+          0.5 + Math.random() * 0.5,
+          Math.random() - 0.5
+        ).normalize().scale(1.5 + Math.random() * 1.5);
+        agg.body.setLinearVelocity(push);
+
+        agg.body.setAngularVelocity(new BABYLON.Vector3(
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20
+        ));
+
+        shardBodies.push(agg);
+      }
+
+      while (shardBodies.length > MAX_SHARDS) {
+        const oldest = shardBodies.shift();
+        const node = oldest.transformNode;
+        oldest.dispose();
+        node.dispose();
+      }
+    }
+
+    // ============================================================
+    // NEW: SOUND ON/OFF
+    // The choice is saved in the browser (localStorage), so the game
+    // remembers it next visit. "try" means: if the browser refuses
+    // (some private windows do), just carry on with sound on.
+    // ============================================================
+    const explosionSound = new Audio(SOUND_FILE);
+    let soundOn = true;
+    try { soundOn = localStorage.getItem("soundOn") !== "false"; } catch (e) {}
+
+    // The two speaker icons, drawn as small SVG pictures.
+    const ICON_ON =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="#ffb347" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 9v6h4l5 4V5L8 9H4z" fill="#ffb347"/>' +
+      '<path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+    const ICON_OFF =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="#fbeee0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7">' +
+      '<path d="M4 9v6h4l5 4V5L8 9H4z" fill="#fbeee0"/>' +
+      '<path d="M17 9l5 6"/><path d="M22 9l-5 6"/></svg>';
+
+    const soundBtn = document.getElementById("soundBtn");
+
+    function updateSoundButton() {
+      soundBtn.innerHTML = soundOn ? ICON_ON : ICON_OFF;
+      soundBtn.setAttribute("aria-pressed", soundOn ? "false" : "true");
+      soundBtn.title = soundOn ? "Sound on (M to mute)" : "Sound off (M to unmute)";
+    }
+
+    function toggleSound() {
+      soundOn = !soundOn;
+      try { localStorage.setItem("soundOn", soundOn); } catch (e) {}
+      updateSoundButton();
+    }
+
+    soundBtn.onclick = (e) => {
+      e.stopPropagation();   // don't let this click also start the game
+      toggleSound();
+      soundBtn.blur();       // so pressing space/enter later doesn't re-toggle it
+    };
+    updateSoundButton();
+
+    function playExplosion() {
+      if (!soundOn) return;            // NEW: muted = do nothing
+      const s = explosionSound.cloneNode();
+      s.preservesPitch = false;
+      s.playbackRate = 0.85 + Math.random() * 0.3;
+      s.volume = SOUND_VOLUME;
+      s.play().catch(() => {});        // ignore "can't play yet" errors
+    }
+
+    // ============================================================
+    // NEW: COUNTER
+    // ============================================================
+    let count = 0;
+    document.getElementById("counterLabel").textContent = COUNTER_LABEL;
+
+    function addToCounter() {
+      count++;
+      document.getElementById("counterValue").textContent = count;
+    }
+
+    // ============================================================
+    // SHOW A FACT (random, from all of FACTS)
     // ============================================================
     function showFact() {
-  if (FACTS.length === 0) return;
+      if (FACTS.length === 0) return;
 
-  const fact = FACTS[Math.floor(Math.random() * FACTS.length)];
+      const fact = FACTS[Math.floor(Math.random() * FACTS.length)];
 
-  document.getElementById("factText").textContent = fact.text;
-  document.getElementById("factSource").textContent = "Source: " + fact.source;
-  document.getElementById("factBox").style.display = "block";
-}
+      document.getElementById("factText").textContent = fact.text;
+      document.getElementById("factSource").textContent = "Source: " + fact.source;
+
+      // CHANGED: remove and re-add the "show" class so the fade-in plays
+      // again even if a fact is already showing.
+      const box = document.getElementById("factBox");
+      box.classList.remove("show");
+      void box.offsetWidth;            // tiny trick that makes the browser "notice" the removal
+      box.classList.add("show");
+    }
 
     // Clicking the fact box hides it again.
     document.getElementById("factBox").onclick = () => {
-      document.getElementById("factBox").style.display = "none";
+      document.getElementById("factBox").classList.remove("show");
     };
+
+    // NEW: on phones, say "tap" instead of "click".
+    if (IS_PHONE) {
+      document.getElementById("startText").textContent = "Tap to start";
+      document.getElementById("factHint").textContent = "tap to close";
+    }
+
+    // NEW: the About link sits on the splash. Stop its click from also
+    // starting the game; the browser still follows the link.
+    document.getElementById("aboutLink").onclick = (e) => e.stopPropagation();
 
     // ============================================================
     // START EVERYTHING
@@ -427,8 +629,9 @@ function explodeIntoShards(position, scene) {
       // Keep the canvas sharp when the window is resized.
       window.addEventListener("resize", () => engine.resize());
 
-      // Press "I" to toggle the Inspector.
+      // Keyboard shortcuts
       window.addEventListener("keydown", (e) => {
+        // Press "I" to toggle the Inspector (downloads it the first time).
         if (e.key === "i" || e.key === "I") {
           if (scene.debugLayer.isVisible()) {
             scene.debugLayer.hide();
@@ -436,12 +639,17 @@ function explodeIntoShards(position, scene) {
             scene.debugLayer.show();
           }
         }
+        // NEW: press "M" to mute / unmute.
+        if (e.key === "m" || e.key === "M") {
+          toggleSound();
+        }
       });
+
       // --- SPLASH SCREEN: click to start ---
-      // Hide the splash, then drop the first few pieces of trash.
       const splash = document.getElementById("splash");
       splash.onclick = () => {
         splash.style.display = "none";
+        document.getElementById("counter").style.display = "block";  // NEW
         for (let i = 0; i < START_ITEMS; i++) { spawnItem(scene); }
         setTimeout(() => scheduleDrop(scene), dropDelay);
       };
@@ -457,14 +665,20 @@ function explodeIntoShards(position, scene) {
           mesh = mesh.parent;
         }
         if (!mesh) return; // clicked the ground: do nothing
-    explodeIntoShards(mesh.getAbsolutePosition().clone(), scene);
-        playExplosion();
-        const type = mesh.metadata.type;
 
-        mesh.physicsBody.dispose();
+        explodeIntoShards(mesh.getAbsolutePosition().clone(), scene);
+        playExplosion();
+        addToCounter();   // NEW
+
+        // CHANGED: take this item out of the moving list (if it's there),
+        // then remove its physics and the item itself.
+        const agg = mesh.metadata.agg;
+        const i = movingItems.indexOf(agg);
+        if (i !== -1) movingItems.splice(i, 1);
+        agg.dispose();
         mesh.dispose();
 
-        showFact();    // pop up a fact about what was destroyed
+        showFact();        // pop up a fact
         spawnItem(scene);  // drop a new piece of trash
       };
     });

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About PlasticApocalypse</title>
+
+  <style>
+    /* Same colors and font as the game (see the top of index.html). */
+    :root {
+      --ink:   #0a0d18;
+      --ember: #ff6a1a;
+      --coal:  #b3200c;
+      --glow:  #ffb347;
+      --font: "Lucida Sans", "Lucida Sans Unicode", "Lucida Grande", sans-serif;
+    }
+    body {
+      margin: 0;
+      background: var(--ink);
+      /* a faint red glow at the bottom of the page, like embers */
+      background-image: radial-gradient(ellipse at 50% 120%, rgba(179,32,12,0.45), transparent 60%);
+      background-attachment: fixed;
+      color: #fbeee0;
+      font-family: var(--font);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    h1 {
+      color: var(--ember);
+      letter-spacing: 0.05em;
+      margin-bottom: 0;
+    }
+    h2 {
+      color: var(--glow);
+      border-bottom: 1px solid rgba(255,106,26,0.4);
+      padding-bottom: 4px;
+      margin-top: 48px;
+    }
+    a { color: var(--glow); }
+    .back {
+      display: inline-block;
+      margin-bottom: 24px;
+      text-decoration: none;
+      border: 1px solid var(--ember);
+      padding: 6px 14px;
+      border-radius: 6px;
+    }
+    .credit { margin-bottom: 18px; }
+    .credit .what { color: var(--glow); font-size: 14px; }
+    .sources li { margin-bottom: 12px; }
+    /* Anything still to fill in shows up highlighted so you can't miss it.
+       Delete the class="todo" once it's done. */
+    .todo { background: rgba(255,106,26,0.25); outline: 1px dashed var(--ember); }
+    small { opacity: 0.7; }
+  </style>
+</head>
+
+<body>
+  <main>
+    <a class="back" href="index.html">&larr; Back to the game</a>
+
+    <h1>PlasticApocalypse</h1>
+    <p><small class="todo">A game by [your name], [class name, school], 2026</small></p>
+
+    <!-- ========================================================
+         ABOUT: your text goes here. Each <p> ... </p> is one paragraph.
+         ======================================================== -->
+    <h2>About the game</h2>
+    <p class="todo">[Your about text. A few short paragraphs: what the game is,
+      why you made it, and what you hope people notice.]</p>
+
+    <!-- ========================================================
+         CREDITS
+         CC BY means: give the title, the author, a link to where you got it,
+         and the license. That's what each credit below has room for.
+         ======================================================== -->
+    <h2>Credits</h2>
+
+    <div class="credit">
+      <div class="what">Design, 3D trash models, code</div>
+      <span class="todo">[your name]</span>
+    </div>
+
+    <div class="credit">
+      <div class="what">Woods scene</div>
+      <span class="todo">"[model title]" by [author]</span>, from
+      <a class="todo" href="https://sketchfab.com/">[link to the model's Sketchfab page]</a>,
+      licensed under
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+      Textures reduced in size for the web.
+      <!-- Check the version on the model's page: if it says CC BY 3.0,
+           change the 4.0 in the text AND in the link. -->
+    </div>
+
+    <div class="credit">
+      <div class="what">Splash screen images</div>
+      <span class="todo">[source of the bottle and fire photos, or "Photos by [your name]"]</span>
+    </div>
+
+    <div class="credit">
+      <div class="what">Sound</div>
+      <span class="todo">[where pop.wav came from, its author and license]</span>
+    </div>
+
+    <div class="credit">
+      <div class="what">Built with</div>
+      <a href="https://www.babylonjs.com/">Babylon.js</a> (Apache License 2.0)
+      and Havok Physics for Babylon.js.
+    </div>
+
+    <!-- ========================================================
+         SOURCES for the facts in the game.
+         The game shows a short name ("Our World in Data");
+         the full citation lives here.
+         ======================================================== -->
+    <h2>Sources for the facts</h2>
+    <ul class="sources">
+      <li>
+        Ritchie, H., Samborska, V., &amp; Roser, M. <em>Plastic Pollution.</em>
+        Our World in Data.
+        <a href="https://ourworldindata.org/plastic-pollution">ourworldindata.org/plastic-pollution</a>
+      </li>
+      <li>
+        Barnes, D. K. A., Galgani, F., Thompson, R. C., &amp; Barlaz, M. (2009).
+        Accumulation and fragmentation of plastic debris in global environments.
+        <em>Philosophical Transactions of the Royal Society B</em>, 364(1526), 1985&ndash;1998.
+        <a href="https://doi.org/10.1098/rstb.2008.0205">doi.org/10.1098/rstb.2008.0205</a>.
+        Free full text at the US NIH National Library of Medicine:
+        <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2873009/">PMC2873009</a>.
+        The facts citing Weiss et al. (2006) are quoted from this article.
+      </li>
+      <li>
+        Surfers Against Sewage (UK), citing UNEP (2025).
+        <a class="todo" href="https://www.sas.org.uk/">[link to the exact page]</a>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>
