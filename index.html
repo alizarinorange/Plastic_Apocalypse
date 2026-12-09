@@ -224,7 +224,8 @@
   shardResult.meshes[0].dispose();
 
   const shardMat = new BABYLON.StandardMaterial("shardMat", scene);
-  shardMat.diffuseColor = new BABYLON.Color3(0.95, 0.95, 0.95);
+   shardMat.diffuseColor = new BABYLON.Color3(1, 0.35, 0);
+  shardMat.emissiveColor = new BABYLON.Color3(0.4, 0.12, 0);
   shardMat.backFaceCulling = false;
   shardTemplate.material = shardMat;
   shardTemplate.setEnabled(false);
