@@ -269,10 +269,11 @@
     const SCENE_SCALE  = 2;        // 2 = the Blender scene at twice its size (about 20 m across)
     const CAMERA_SPOT  = { x: -7.6, z: 3.0 };   // where the player stands: on the east bank
     const EYE_HEIGHT   = 1.5;      // meters above the ground
-    const DROP_SPOT    = { x: -4.5, z: 3.0 };   // CHANGED: the CENTER of the drop area
-    const DROP_RADIUS  = 3.5;      // CHANGED: trash lands anywhere within this many meters of DROP_SPOT
-    const PLAYER_GAP   = 2;        // NEW: never drop closer than this to the player (meters)
-    const TRASH_FLOATS = true;     // NEW: true = plastic floats on the pond; false = it sinks
+    const DROP_SPOT    = { x: -3.0, z: 2.5 };   // the CENTER of the drop area
+    const DROP_RADIUS  = 5.5;      // trash lands anywhere within this many meters of DROP_SPOT
+    const PLAYER_GAP   = 2.5;      // never drop closer than this to the player (meters)
+    const TRASH_FLOATS = true;     // true = plastic floats on the pond; false = it sinks
+    const FLOAT_DEPTH  = 0.08;     // NEW: how far floating trash sits below the surface (meters)
     const SKY_COLOR    = new BABYLON.Color3(0.75, 0.85, 0.95);  // also the fog color
     const FOG_DENSITY  = 0.02;     // higher = thicker fog (CHANGED: was 0.05)
     const RING_TREES   = IS_PHONE ? 12 : 28;    // extra trees around the outside
@@ -546,7 +547,9 @@
           depth: box.maximumWorld.z - box.minimumWorld.z,
           height: 0.4
         }, scene);
-        surface.position.set(box.centerWorld.x, waterTop - 0.2, box.centerWorld.z);
+        // CHANGED: the slab's top sits FLOAT_DEPTH below the water, so floating
+        // trash rides partly underwater instead of sitting on top like on ice.
+        surface.position.set(box.centerWorld.x, waterTop - FLOAT_DEPTH - 0.2, box.centerWorld.z);
         surface.isVisible = false;
         surface.isPickable = false;
         new BABYLON.PhysicsAggregate(surface, BABYLON.PhysicsShapeType.BOX, { mass: 0, friction: 0.3 }, scene);
