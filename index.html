@@ -298,7 +298,15 @@
 
       return collider;
     }
+let dropDelay = 3000;     // wait before the next drop, in milliseconds (3000 = 3 seconds)
+const MIN_DELAY = 400;    // the shortest the wait can ever get
+const SPEEDUP = 0.95;     // each wait is 95% of the one before
 
+function scheduleDrop(scene) {
+  spawnItem(scene);
+  dropDelay = Math.max(MIN_DELAY, dropDelay * SPEEDUP);
+  setTimeout(() => scheduleDrop(scene), dropDelay);
+}
     // ============================================================
     // SHOW A FACT
     // Finds all facts whose "type" matches the destroyed item,
@@ -347,6 +355,8 @@
         for (let i = 0; i < START_ITEMS; i++) {
           spawnItem(scene);
         }
+        for (let i = 0; i < START_ITEMS; i++) { spawnItem(scene); }
+        setTimeout(() => scheduleDrop(scene), dropDelay);
       };
 
       // --- CLICK TO DESTROY ---
