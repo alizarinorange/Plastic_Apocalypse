@@ -352,9 +352,6 @@ function scheduleDrop(scene) {
       const splash = document.getElementById("splash");
       splash.onclick = () => {
         splash.style.display = "none";
-        for (let i = 0; i < START_ITEMS; i++) {
-          spawnItem(scene);
-        }
         for (let i = 0; i < START_ITEMS; i++) { spawnItem(scene); }
         setTimeout(() => scheduleDrop(scene), dropDelay);
       };
