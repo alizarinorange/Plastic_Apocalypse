@@ -210,7 +210,26 @@
       // text into a JavaScript list we can search.
       const response = await fetch("facts.json");
       FACTS = await response.json();
+  const shardResult = await BABYLON.SceneLoader.ImportMeshAsync("", MODEL_FOLDER, "shard.glb", scene);
+  shardTemplate = shardResult.meshes[1];
+  shardTemplate.setParent(null);
+  shardTemplate.scaling.scaleInPlace(SHARD_SCALE);
+  shardTemplate.bakeCurrentTransformIntoVertices();
+  shardTemplate.refreshBoundingInfo();
+  shardResult.meshes[0].dispose();
 
+  const shardMat = new BABYLON.StandardMaterial("shardMat", scene);
+  shardMat.diffuseColor = new BABYLON.Color3(0.95, 0.95, 0.95);
+  shardMat.backFaceCulling = false;
+  shardTemplate.material = shardMat;
+  shardTemplate.setEnabled(false);
+
+  const ext = shardTemplate.getBoundingInfo().boundingBox.extendSize;
+  shardSize = new BABYLON.Vector3(
+    Math.max(ext.x * 2, 0.01),
+    Math.max(ext.y * 2, 0.01),
+    Math.max(ext.z * 2, 0.01)
+  );
       // (No trash yet: it starts dropping when the player clicks the splash.)
       return scene;
     }
@@ -301,11 +320,66 @@
 let dropDelay = 3000;     // wait before the next drop, in milliseconds (3000 = 3 seconds)
 const MIN_DELAY = 400;    // the shortest the wait can ever get
 const SPEEDUP = 0.9;     // each wait is 90% of the one before
-
+let shardTemplate = null;   // the one loaded shard that all copies are made from
+let shardSize = null;       // the size of the shard's physics box
+const shardBodies = [];     // every shard currently in the scene, oldest first
+const MAX_SHARDS = 300;     // the most shards allowed at once
+const SHARD_SCALE = 1;      // make shards bigger or smaller here
 function scheduleDrop(scene) {
   spawnItem(scene);
   dropDelay = Math.max(MIN_DELAY, dropDelay * SPEEDUP);
   setTimeout(() => scheduleDrop(scene), dropDelay);
+}
+function explodeIntoShards(position, scene) {
+  if (!shardTemplate) return;
+
+  const count = 5 + Math.floor(Math.random() * 6);   // 5 to 10 shards
+
+  for (let i = 0; i < count; i++) {
+    const shard = shardTemplate.clone("shard");
+    shard.setEnabled(true);
+    shard.isPickable = false;
+
+    shard.position = position.add(new BABYLON.Vector3(
+      (Math.random() - 0.5) * 0.1,
+      (Math.random() - 0.5) * 0.1,
+      (Math.random() - 0.5) * 0.1
+    ));
+    shard.rotationQuaternion = BABYLON.Quaternion.FromEulerAngles(
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2
+    );
+
+    const agg = new BABYLON.PhysicsAggregate(
+      shard,
+      BABYLON.PhysicsShapeType.BOX,
+      { mass: 0.02, restitution: 0.2, friction: 0.8, extents: shardSize },
+      scene
+    );
+
+    const push = new BABYLON.Vector3(
+      Math.random() - 0.5,
+      0.5 + Math.random() * 0.5,
+      Math.random() - 0.5
+    ).normalize().scale(1.5 + Math.random() * 1.5);
+    agg.body.setLinearVelocity(push);
+
+    agg.body.setAngularVelocity(new BABYLON.Vector3(
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20
+    ));
+
+    shardBodies.push(agg);
+  }
+
+  while (shardBodies.length > MAX_SHARDS) {
+    const oldest = shardBodies.shift();
+    const node = oldest.transformNode;
+    oldest.dispose();
+    node.dispose();
+  }
 }
     // ============================================================
     // SHOW A FACT
@@ -367,7 +441,7 @@ function scheduleDrop(scene) {
           mesh = mesh.parent;
         }
         if (!mesh) return; // clicked the ground: do nothing
-
+    explodeIntoShards(mesh.getAbsolutePosition().clone(), scene);
         const type = mesh.metadata.type;
 
         mesh.physicsBody.dispose();
