@@ -274,6 +274,10 @@
     const PLAYER_GAP   = 2.5;      // never drop closer than this to the player (meters)
     const TRASH_FLOATS = true;     // true = plastic floats on the pond; false = it sinks
     const FLOAT_DEPTH  = 0.08;     // NEW: how far floating trash sits below the surface (meters)
+    // NEW: a second, smaller drop circle BEHIND the player (you face +x, so behind is -x).
+    const BEHIND_SPOT   = { x: -11.5, z: 3.0 };
+    const BEHIND_RADIUS = 3.5;
+    const BEHIND_CHANCE = 0.25;    // 0.25 = 1 drop in 4 lands behind you; 0 = none
     const SKY_COLOR    = new BABYLON.Color3(0.75, 0.85, 0.95);  // also the fog color
     const FOG_DENSITY  = 0.02;     // higher = thicker fog (CHANGED: was 0.05)
     const RING_TREES   = IS_PHONE ? 12 : 28;    // extra trees around the outside
@@ -321,17 +325,26 @@
     // CREATE THE SCENE
     // ============================================================
     let groundPhysics = null;      // NEW: invisible copy of the woods ground that trash lands on
-    // NEW: pick a random spot inside the drop circle. If it's too close to
+    let outerGround = null;        // NEW: the flat ground outside the clearing (also solid now)
+
+    // NEW: pick a random spot to drop the next item.
+    // First choose WHICH circle: usually the one in front of you,
+    // sometimes (BEHIND_CHANCE) the one behind you.
+    // Then pick a random spot inside it. If it's too close to
     // the player, try again (up to 10 times).
     function randomDropSpot() {
-      let x = DROP_SPOT.x, z = DROP_SPOT.z;
+      const behind = Math.random() < BEHIND_CHANCE;
+      const center = behind ? BEHIND_SPOT : DROP_SPOT;
+      const radius = behind ? BEHIND_RADIUS : DROP_RADIUS;
+
+      let x = center.x, z = center.z;
       for (let tries = 0; tries < 10; tries++) {
         // A random direction and distance. Math.sqrt spreads the spots evenly
         // over the circle instead of bunching them in the middle.
         const angle = Math.random() * Math.PI * 2;
-        const dist = Math.sqrt(Math.random()) * DROP_RADIUS;
-        x = DROP_SPOT.x + Math.cos(angle) * dist;
-        z = DROP_SPOT.z + Math.sin(angle) * dist;
+        const dist = Math.sqrt(Math.random()) * radius;
+        x = center.x + Math.cos(angle) * dist;
+        z = center.z + Math.sin(angle) * dist;
         const fromPlayer = Math.hypot(x - CAMERA_SPOT.x, z - CAMERA_SPOT.z);
         if (fromPlayer >= PLAYER_GAP) break;
       }
@@ -346,8 +359,15 @@
         new BABYLON.Vector3(0, -1, 0),   // point straight down
         100                              // check 100 m
       );
-      const hit = groundPhysics.intersects(ray, false);
-      return hit.hit ? hit.pickedPoint.y : 0;
+      // CHANGED: check both the clearing and the outer ground, and use
+      // whichever is higher at this spot (that's the one on top).
+      let highest = -Infinity;
+      [groundPhysics, outerGround].forEach((g) => {
+        if (!g) return;
+        const hit = g.intersects(ray, false);
+        if (hit.hit) highest = Math.max(highest, hit.pickedPoint.y);
+      });
+      return highest === -Infinity ? 0 : highest;
     }
 
     // NEW: build the invisible physics copy of the woods ground.
@@ -402,6 +422,11 @@
       outer.material = material;               // same soil as the clearing
       outer.isPickable = false;
       outer.freezeWorldMatrix();
+
+      // NEW: make it solid, so trash that lands out here doesn't fall forever.
+      // MESH follows the real shape, hole and all, so the pond stays open.
+      new BABYLON.PhysicsAggregate(outer, BABYLON.PhysicsShapeType.MESH, { mass: 0 }, scene);
+      outerGround = outer;
     }
 
     // NEW: copies of the clearing's trees in a ring outside it.
